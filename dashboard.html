@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>5G PRS UAV Tracker</title>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:#070d1a; color:#cfd8dc; font-family:'Courier New',monospace; }
+
+header {
+  background:#0a1628; border-bottom:1px solid #1a2a4a;
+  padding:12px 24px; display:flex; align-items:center; gap:14px;
+}
+.dot { width:10px; height:10px; border-radius:50%; background:#00e5ff;
+       box-shadow:0 0 8px #00e5ff; animation:pulse 1.2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
+header h1 { font-size:14px; color:#fff; letter-spacing:2px; }
+header .ts { font-size:11px; color:#607080; margin-left:auto; }
+
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:14px;
+        padding:14px; max-width:1100px; margin:0 auto; }
+.card { background:#0d1a2e; border:1px solid #1a2a4a; border-radius:10px; padding:14px; }
+.card h2 { font-size:10px; letter-spacing:2px; color:#607080;
+           margin-bottom:12px; text-transform:uppercase; }
+canvas { width:100%!important; border-radius:6px; }
+
+.anc-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.anc { background:#0a1220; border-radius:8px; padding:10px; }
+.anc .aid { font-size:9px; color:#607080; margin-bottom:4px; }
+.anc .rssi { font-size:18px; font-weight:bold; color:#69ff47; }
+.anc .dist { font-size:10px; color:#90a4ae; margin-top:2px; }
+.anc.dead .rssi { color:#333; }
+
+.pos-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+.pos-box { background:#0a1220; border-radius:8px; padding:12px; }
+.pos-box .lbl { font-size:9px; color:#607080; margin-bottom:6px; }
+.pos-box .val { font-size:22px; font-weight:bold; }
+.pos-box .axis{ font-size:9px; color:#607080; margin-top:2px; }
+.nlos { color:#ff4444; } .ml { color:#ffd700; } .blue { color:#00e5ff; }
+
+.badge { display:inline-block; padding:5px 14px; border-radius:20px;
+         font-size:10px; font-weight:bold; letter-spacing:1px; margin-top:10px; }
+.ok   { background:#0d3320; color:#69ff47; border:1px solid #1a5530; }
+.wait { background:#1a1a2e; color:#607080; border:1px solid #2a2a4e; }
+
+footer { text-align:center; padding:14px; font-size:10px; color:#1a2a3a; }
+</style>
+</head>
+<body>
+<header>
+  <div class="dot"></div>
+  <h1>5G PRS UAV TRACKER — LIVE DEMO</h1>
+  <span class="ts" id="ts">--</span>
+</header>
+
+<div class="grid">
+  <div class="card">
+    <h2>Room Map — Live Position</h2>
+    <canvas id="map" height="300"></canvas>
+    <div style="margin-top:8px;font-size:10px;display:flex;gap:16px;">
+      <span class="nlos">● NLOS raw</span>
+      <span class="ml">● ML corrected</span>
+      <span style="color:#fff">▲ Anchors (gNBs)</span>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="card">
+      <h2>Anchor RSSI / Distance</h2>
+      <div class="anc-grid">
+        <div class="anc dead" id="card1">
+          <div class="aid">ANCHOR 1 — front-left</div>
+          <div class="rssi" id="r1">—</div>
+          <div class="dist" id="d1">waiting...</div>
+        </div>
+        <div class="anc dead" id="card2">
+          <div class="aid">ANCHOR 2 — front-right</div>
+          <div class="rssi" id="r2">—</div>
+          <div class="dist" id="d2">waiting...</div>
+        </div>
+        <div class="anc dead" id="card3">
+          <div class="aid">ANCHOR 3 — back-right</div>
+          <div class="rssi" id="r3">—</div>
+          <div class="dist" id="d3">waiting...</div>
+        </div>
+        <div class="anc dead" id="card4">
+          <div class="aid">ANCHOR 4 — back-left</div>
+          <div class="rssi" id="r4">—</div>
+          <div class="dist" id="d4">waiting...</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Position Estimates</h2>
+      <div class="pos-grid">
+        <div class="pos-box">
+          <div class="lbl">NLOS RAW — X</div>
+          <div class="val nlos" id="nx">—</div>
+          <div class="axis">metres</div>
+        </div>
+        <div class="pos-box">
+          <div class="lbl">ML CORRECTED — X</div>
+          <div class="val ml" id="mx">—</div>
+          <div class="axis">metres</div>
+        </div>
+        <div class="pos-box">
+          <div class="lbl">NLOS RAW — Y</div>
+          <div class="val nlos" id="ny">—</div>
+          <div class="axis">metres</div>
+        </div>
+        <div class="pos-box">
+          <div class="lbl">ML CORRECTED — Y</div>
+          <div class="val ml" id="my">—</div>
+          <div class="axis">metres</div>
+        </div>
+      </div>
+      <div class="badge wait" id="badge">WAITING FOR ANCHORS</div>
+    </div>
+  </div>
+</div>
+
+<div style="padding:0 14px 14px;max-width:1100px;margin:0 auto;">
+  <div class="card">
+    <h2>X-Position History — NLOS vs ML Corrected (last 80 readings)</h2>
+    <canvas id="trail" height="130"></canvas>
+    <div style="margin-top:6px;font-size:10px;display:flex;gap:16px;">
+      <span class="nlos">— NLOS raw</span>
+      <span class="ml">— ML corrected</span>
+    </div>
+  </div>
+</div>
+
+<footer>5G PRS UAV Tracking Simulator — Semester Project Demo</footer>
+
+<script>
+const AT1M=-55, N=2.8;
+function r2d(r){ return Math.pow(10,(AT1M-r)/(10*N)); }
+
+async function poll(){
+  try{
+    const res=await fetch('/data');
+    const d=await res.json();
+    render(d);
+  }catch(e){}
+}
+
+function render(d){
+  document.getElementById('ts').textContent=new Date().toLocaleTimeString();
+
+  for(let i=1;i<=4;i++){
+    const rv=d.anchors[i];
+    document.getElementById('card'+i).classList.toggle('dead',rv===null);
+    document.getElementById('r'+i).textContent = rv!==null ? rv+' dBm' : '—';
+    document.getElementById('d'+i).textContent = rv!==null ? r2d(rv).toFixed(2)+' m' : 'no signal';
+  }
+
+  document.getElementById('nx').textContent=d.pos_nlos[0].toFixed(2);
+  document.getElementById('ny').textContent=d.pos_nlos[1].toFixed(2);
+  document.getElementById('mx').textContent=d.pos_ml[0].toFixed(2);
+  document.getElementById('my').textContent=d.pos_ml[1].toFixed(2);
+
+  const b=document.getElementById('badge');
+  if(d.anchors_alive>=3){
+    b.textContent='ML CORRECTION ACTIVE — '+d.anchors_alive+'/4 ANCHORS';
+    b.className='badge ok';
+  } else {
+    b.textContent='WAITING — '+d.anchors_alive+'/4 ANCHORS';
+    b.className='badge wait';
+  }
+
+  drawMap(d);
+  drawTrail(d);
+}
+
+function drawMap(d){
+  const cv=document.getElementById('map');
+  const ctx=cv.getContext('2d');
+  const W=cv.width=cv.offsetWidth, H=cv.height=300;
+  const [rw,rh]=d.room;
+  const pad=44;
+  const sx=x=>pad+(x/rw)*(W-2*pad);
+  const sy=y=>H-pad-(y/rh)*(H-2*pad);
+
+  ctx.clearRect(0,0,W,H);
+
+  // Room
+  ctx.strokeStyle='#1a2a4a'; ctx.lineWidth=1.5;
+  ctx.strokeRect(pad,pad,W-2*pad,H-2*pad);
+
+  // Grid lines
+  ctx.strokeStyle='#0f1a2a'; ctx.lineWidth=0.5;
+  for(let x=0;x<=rw;x+=0.5){
+    ctx.beginPath();ctx.moveTo(sx(x),pad);ctx.lineTo(sx(x),H-pad);ctx.stroke();
+  }
+  for(let y=0;y<=rh;y+=0.5){
+    ctx.beginPath();ctx.moveTo(pad,sy(y));ctx.lineTo(W-pad,sy(y));ctx.stroke();
+  }
+
+  // Trails
+  const drawTrailLine=(hist,color,lw)=>{
+    if(hist.length<2) return;
+    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=lw;
+    hist.forEach((p,i)=>i===0?ctx.moveTo(sx(p[0]),sy(p[1])):ctx.lineTo(sx(p[0]),sy(p[1])));
+    ctx.stroke();
+  };
+  drawTrailLine(d.history_nlos,'rgba(255,68,68,0.3)',1.5);
+  drawTrailLine(d.history_ml,'rgba(255,215,0,0.5)',2);
+
+  // Anchors
+  d.anchor_pos.forEach((a,i)=>{
+    ctx.fillStyle='#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(sx(a[0]),sy(a[1])-12);
+    ctx.lineTo(sx(a[0])-8,sy(a[1])+5);
+    ctx.lineTo(sx(a[0])+8,sy(a[1])+5);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#90a4ae'; ctx.font='9px Courier New';
+    ctx.fillText('gNB'+(i+1),sx(a[0])+10,sy(a[1])+4);
+  });
+
+  // NLOS dot
+  ctx.shadowColor='#ff4444'; ctx.shadowBlur=14;
+  ctx.beginPath(); ctx.arc(sx(d.pos_nlos[0]),sy(d.pos_nlos[1]),7,0,2*Math.PI);
+  ctx.fillStyle='#ff4444'; ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.fillStyle='#ff6666'; ctx.font='9px Courier New';
+  ctx.fillText('NLOS',sx(d.pos_nlos[0])+10,sy(d.pos_nlos[1])+4);
+
+  // ML dot
+  ctx.shadowColor='#ffd700'; ctx.shadowBlur=18;
+  ctx.beginPath(); ctx.arc(sx(d.pos_ml[0]),sy(d.pos_ml[1]),10,0,2*Math.PI);
+  ctx.fillStyle='#ffd700'; ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.fillStyle='#ffe04a'; ctx.font='bold 9px Courier New';
+  ctx.fillText('ML',sx(d.pos_ml[0])+13,sy(d.pos_ml[1])+4);
+}
+
+function drawTrail(d){
+  const cv=document.getElementById('trail');
+  const ctx=cv.getContext('2d');
+  const W=cv.width=cv.offsetWidth, H=cv.height=130;
+  const [rw]=d.room;
+  ctx.clearRect(0,0,W,H);
+  const MAX=80;
+
+  const plot=(hist,color,lw)=>{
+    if(hist.length<2) return;
+    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=lw;
+    hist.forEach((p,i)=>{
+      const x=(i/MAX)*W;
+      const y=H-10-(p[0]/rw)*(H-20);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  };
+
+  // Grid
+  ctx.strokeStyle='#0f1a2a'; ctx.lineWidth=0.5;
+  for(let y=0;y<=H;y+=30){
+    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+  }
+
+  plot(d.history_nlos,'#ff4444',1.5);
+  plot(d.history_ml,'#ffd700',2);
+
+  ctx.fillStyle='#607080'; ctx.font='9px Courier New';
+  ctx.fillText('X position (m) →',4,12);
+  ctx.fillText('time →',W-50,H-4);
+}
+
+setInterval(poll, 700);
+poll();
+</script>
+</body>
+</html>
