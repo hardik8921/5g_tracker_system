@@ -1,276 +1,716 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>5G PRS UAV Tracker</title>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>UAV 5G PRS — 3D Live Tracker</title>
+
+<!-- Three.js r128 + OrbitControls via CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
 <style>
-* { box-sizing:border-box; margin:0; padding:0; }
-body { background:#070d1a; color:#cfd8dc; font-family:'Courier New',monospace; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-header {
-  background:#0a1628; border-bottom:1px solid #1a2a4a;
-  padding:12px 24px; display:flex; align-items:center; gap:14px;
-}
-.dot { width:10px; height:10px; border-radius:50%; background:#00e5ff;
-       box-shadow:0 0 8px #00e5ff; animation:pulse 1.2s infinite; }
-@keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
-header h1 { font-size:14px; color:#fff; letter-spacing:2px; }
-header .ts { font-size:11px; color:#607080; margin-left:auto; }
+  :root {
+    --bg:       #080c14;
+    --panel:    #0d1422;
+    --border:   #1a2540;
+    --accent:   #00c8ff;
+    --ml:       #00ffb0;
+    --nlos:     #ff6b35;
+    --anchor:   #ffe066;
+    --text:     #c8d8f0;
+    --dim:      #4a6080;
+    --good:     #00ffb0;
+    --warn:     #ffe066;
+    --bad:      #ff4444;
+    --font:     'Courier New', monospace;
+  }
 
-.grid { display:grid; grid-template-columns:1fr 1fr; gap:14px;
-        padding:14px; max-width:1100px; margin:0 auto; }
-.card { background:#0d1a2e; border:1px solid #1a2a4a; border-radius:10px; padding:14px; }
-.card h2 { font-size:10px; letter-spacing:2px; color:#607080;
-           margin-bottom:12px; text-transform:uppercase; }
-canvas { width:100%!important; border-radius:6px; }
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    height: 100%;
+    overflow: hidden;
+  }
 
-.anc-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.anc { background:#0a1220; border-radius:8px; padding:10px; }
-.anc .aid { font-size:9px; color:#607080; margin-bottom:4px; }
-.anc .rssi { font-size:18px; font-weight:bold; color:#69ff47; }
-.anc .dist { font-size:10px; color:#90a4ae; margin-top:2px; }
-.anc.dead .rssi { color:#333; }
+  /* ── LAYOUT ── */
+  #app {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    grid-template-rows: 48px 1fr 36px;
+    height: 100vh;
+    gap: 0;
+  }
 
-.pos-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
-.pos-box { background:#0a1220; border-radius:8px; padding:12px; }
-.pos-box .lbl { font-size:9px; color:#607080; margin-bottom:6px; }
-.pos-box .val { font-size:22px; font-weight:bold; }
-.pos-box .axis{ font-size:9px; color:#607080; margin-top:2px; }
-.nlos { color:#ff4444; } .ml { color:#ffd700; } .blue { color:#00e5ff; }
+  /* TOP BAR */
+  #topbar {
+    grid-column: 1 / -1;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    gap: 16px;
+  }
+  #topbar .logo {
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  #topbar .sep { flex: 1; }
+  #topbar .badge {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 3px;
+    border: 1px solid;
+  }
+  .badge-ml    { color: var(--ml);    border-color: var(--ml);    }
+  .badge-nlos  { color: var(--nlos);  border-color: var(--nlos);  }
+  .badge-live  { color: var(--accent); border-color: var(--accent); }
 
-.badge { display:inline-block; padding:5px 14px; border-radius:20px;
-         font-size:10px; font-weight:bold; letter-spacing:1px; margin-top:10px; }
-.ok   { background:#0d3320; color:#69ff47; border:1px solid #1a5530; }
-.wait { background:#1a1a2e; color:#607080; border:1px solid #2a2a4e; }
+  /* SIDEBAR */
+  #sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
 
-footer { text-align:center; padding:14px; font-size:10px; color:#1a2a3a; }
+  .card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px;
+  }
+  .card-title {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+  }
+
+  /* Coordinate display */
+  .coord-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .coord-label {
+    font-size: 11px;
+    color: var(--dim);
+    width: 14px;
+  }
+  .coord-val {
+    font-size: 22px;
+    font-weight: bold;
+    color: var(--ml);
+    min-width: 70px;
+  }
+  .coord-unit { font-size: 10px; color: var(--dim); }
+  .coord-delta {
+    font-size: 10px;
+    margin-left: auto;
+    color: var(--dim);
+  }
+
+  .nlos-coord-val {
+    font-size: 12px;
+    color: var(--nlos);
+    font-family: var(--font);
+  }
+  .nlos-row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 3px;
+  }
+
+  /* Anchor status */
+  .anchor-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+  .anchor-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+    flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  .anchor-dot.alive { background: var(--anchor); box-shadow: 0 0 6px var(--anchor); }
+  .anchor-info { flex: 1; }
+  .anchor-name { font-size: 11px; }
+  .anchor-rssi { font-size: 10px; color: var(--dim); }
+  .anchor-bar-wrap { width: 100%; height: 3px; background: var(--border); border-radius: 2px; margin-top: 3px; }
+  .anchor-bar { height: 100%; border-radius: 2px; background: var(--anchor); transition: width 0.4s; }
+
+  /* Mode / status */
+  .status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 11px;
+  }
+  .status-val { font-size: 12px; }
+  .ok   { color: var(--good); }
+  .warn { color: var(--warn); }
+  .err  { color: var(--bad);  }
+
+  /* Legend */
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    margin-bottom: 5px;
+  }
+  .legend-line { width: 24px; height: 3px; border-radius: 2px; }
+
+  /* Controls hint */
+  .hint { font-size: 10px; color: var(--dim); line-height: 1.6; }
+
+  /* 3D VIEWPORT */
+  #viewport {
+    position: relative;
+    overflow: hidden;
+  }
+  #three-canvas {
+    width: 100% !important;
+    height: 100% !important;
+    display: block;
+  }
+
+  /* Overlay labels */
+  #overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  .label3d {
+    position: absolute;
+    font-family: var(--font);
+    font-size: 10px;
+    color: var(--anchor);
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    text-shadow: 0 0 6px #000;
+    pointer-events: none;
+  }
+
+  /* STATUSBAR */
+  #statusbar {
+    grid-column: 1 / -1;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    font-size: 10px;
+    color: var(--dim);
+    gap: 24px;
+  }
+  #statusbar span { color: var(--text); }
+  #statusbar .dot {
+    display: inline-block;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--bad);
+    margin-right: 6px;
+    transition: background 0.3s;
+    vertical-align: middle;
+  }
+  #statusbar .dot.live { background: var(--good); box-shadow: 0 0 5px var(--good); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); }
 </style>
 </head>
 <body>
-<header>
-  <div class="dot"></div>
-  <h1>5G PRS UAV TRACKER — LIVE DEMO</h1>
-  <span class="ts" id="ts">--</span>
-</header>
 
-<div class="grid">
-  <div class="card">
-    <h2>Room Map — Live Position</h2>
-    <canvas id="map" height="300"></canvas>
-    <div style="margin-top:8px;font-size:10px;display:flex;gap:16px;">
-      <span class="nlos">● NLOS raw</span>
-      <span class="ml">● ML corrected</span>
-      <span style="color:#fff">▲ Anchors (gNBs)</span>
-    </div>
+<div id="app">
+
+  <!-- TOP BAR -->
+  <div id="topbar">
+    <div class="logo">⬡ UAV 5G PRS — 3D Tracker</div>
+    <div class="sep"></div>
+    <div class="badge badge-nlos">RAW TRILATERATION</div>
+    <div class="badge badge-ml">ML CORRECTED</div>
+    <div class="badge badge-live" id="live-badge">● CONNECTING</div>
   </div>
 
-  <div style="display:flex;flex-direction:column;gap:12px;">
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+
+    <!-- ML Position -->
     <div class="card">
-      <h2>Anchor RSSI / Distance</h2>
-      <div class="anc-grid">
-        <div class="anc dead" id="card1">
-          <div class="aid">ANCHOR 1 — front-left</div>
-          <div class="rssi" id="r1">—</div>
-          <div class="dist" id="d1">waiting...</div>
-        </div>
-        <div class="anc dead" id="card2">
-          <div class="aid">ANCHOR 2 — front-right</div>
-          <div class="rssi" id="r2">—</div>
-          <div class="dist" id="d2">waiting...</div>
-        </div>
-        <div class="anc dead" id="card3">
-          <div class="aid">ANCHOR 3 — back-right</div>
-          <div class="rssi" id="r3">—</div>
-          <div class="dist" id="d3">waiting...</div>
-        </div>
-        <div class="anc dead" id="card4">
-          <div class="aid">ANCHOR 4 — back-left</div>
-          <div class="rssi" id="r4">—</div>
-          <div class="dist" id="d4">waiting...</div>
-        </div>
+      <div class="card-title">ML-Corrected Position</div>
+      <div class="coord-row">
+        <div class="coord-label">X</div>
+        <div class="coord-val" id="ml-x">—</div>
+        <div class="coord-unit">m</div>
+      </div>
+      <div class="coord-row">
+        <div class="coord-label">Y</div>
+        <div class="coord-val" id="ml-y">—</div>
+        <div class="coord-unit">m</div>
+      </div>
+      <div class="coord-row" style="margin-bottom:0">
+        <div class="coord-label">Z</div>
+        <div class="coord-val" id="ml-z">—</div>
+        <div class="coord-unit">m</div>
       </div>
     </div>
 
+    <!-- Raw NLOS Position -->
     <div class="card">
-      <h2>Position Estimates</h2>
-      <div class="pos-grid">
-        <div class="pos-box">
-          <div class="lbl">NLOS RAW — X</div>
-          <div class="val nlos" id="nx">—</div>
-          <div class="axis">metres</div>
-        </div>
-        <div class="pos-box">
-          <div class="lbl">ML CORRECTED — X</div>
-          <div class="val ml" id="mx">—</div>
-          <div class="axis">metres</div>
-        </div>
-        <div class="pos-box">
-          <div class="lbl">NLOS RAW — Y</div>
-          <div class="val nlos" id="ny">—</div>
-          <div class="axis">metres</div>
-        </div>
-        <div class="pos-box">
-          <div class="lbl">ML CORRECTED — Y</div>
-          <div class="val ml" id="my">—</div>
-          <div class="axis">metres</div>
-        </div>
+      <div class="card-title">Raw Trilateration (NLOS)</div>
+      <div class="nlos-row">
+        <div class="coord-label" style="font-size:11px;color:var(--dim)">X</div>
+        <div class="nlos-coord-val" id="nlos-x">—</div>
       </div>
-      <div class="badge wait" id="badge">WAITING FOR ANCHORS</div>
+      <div class="nlos-row">
+        <div class="coord-label" style="font-size:11px;color:var(--dim)">Y</div>
+        <div class="nlos-coord-val" id="nlos-y">—</div>
+      </div>
+      <div class="nlos-row" style="margin-bottom:0">
+        <div class="coord-label" style="font-size:11px;color:var(--dim)">Z</div>
+        <div class="nlos-coord-val" id="nlos-z">—</div>
+      </div>
     </div>
-  </div>
-</div>
 
-<div style="padding:0 14px 14px;max-width:1100px;margin:0 auto;">
-  <div class="card">
-    <h2>X-Position History — NLOS vs ML Corrected (last 80 readings)</h2>
-    <canvas id="trail" height="130"></canvas>
-    <div style="margin-top:6px;font-size:10px;display:flex;gap:16px;">
-      <span class="nlos">— NLOS raw</span>
-      <span class="ml">— ML corrected</span>
+    <!-- Anchor Status -->
+    <div class="card">
+      <div class="card-title">Anchor Status</div>
+      <div id="anchors-list">
+        <!-- populated by JS -->
+      </div>
     </div>
-  </div>
-</div>
 
-<footer>5G PRS UAV Tracking Simulator — Semester Project Demo</footer>
+    <!-- System Status -->
+    <div class="card">
+      <div class="card-title">System</div>
+      <div class="status-row">
+        <div>Mode</div>
+        <div class="status-val ok" id="mode-val">—</div>
+      </div>
+      <div class="status-row">
+        <div>Anchors online</div>
+        <div class="status-val" id="anchors-alive">0 / 4</div>
+      </div>
+      <div class="status-row">
+        <div>Trail points</div>
+        <div class="status-val" id="trail-count">0</div>
+      </div>
+      <div class="status-row" style="margin-bottom:0">
+        <div>Update rate</div>
+        <div class="status-val" id="hz-val">— Hz</div>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="card">
+      <div class="card-title">Legend</div>
+      <div class="legend-row">
+        <div class="legend-line" style="background:var(--ml)"></div>
+        ML-corrected trail
+      </div>
+      <div class="legend-row">
+        <div class="legend-line" style="background:var(--nlos);opacity:0.6"></div>
+        Raw NLOS trail
+      </div>
+      <div class="legend-row">
+        <div style="width:12px;height:12px;background:var(--anchor);border-radius:2px;flex-shrink:0"></div>
+        Anchor node
+      </div>
+      <div class="legend-row">
+        <div style="width:12px;height:12px;background:var(--ml);border-radius:50%;flex-shrink:0"></div>
+        UAV (ML)
+      </div>
+      <div class="legend-row" style="margin-bottom:0">
+        <div style="width:12px;height:12px;background:var(--nlos);border-radius:50%;flex-shrink:0;opacity:0.7"></div>
+        UAV (Raw)
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card">
+      <div class="card-title">3D Controls</div>
+      <div class="hint">
+        🖱 Drag — rotate view<br>
+        🖱 Scroll — zoom in/out<br>
+        🖱 Right-drag — pan<br>
+        Double-click — reset camera
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+
+  <!-- 3D VIEWPORT -->
+  <div id="viewport">
+    <canvas id="three-canvas"></canvas>
+    <div id="overlay"></div>
+  </div>
+
+  <!-- STATUSBAR -->
+  <div id="statusbar">
+    <span class="dot" id="conn-dot"></span>
+    <span id="conn-text">Waiting for data…</span>
+    <span style="margin-left:auto; color:var(--dim)">UAV 5G PRS Semester Project</span>
+  </div>
+
+</div><!-- /app -->
 
 <script>
-const AT1M=-55, N=2.8;
-function r2d(r){ return Math.pow(10,(AT1M-r)/(10*N)); }
+// ══════════════════════════════════════════════════════════
+//  THREE.JS SCENE SETUP
+// ══════════════════════════════════════════════════════════
+const canvas   = document.getElementById('three-canvas');
+const viewport = document.getElementById('viewport');
 
-async function poll(){
-  try{
-    const res=await fetch('/data');
-    const d=await res.json();
-    render(d);
-  }catch(e){}
-}
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setClearColor(0x080c14, 1);
 
-function render(d){
-  document.getElementById('ts').textContent=new Date().toLocaleTimeString();
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100);
+camera.position.set(4.5, -3.5, 3.5);
+camera.up.set(0, 0, 1);
 
-  for(let i=1;i<=4;i++){
-    const rv=d.anchors[i];
-    document.getElementById('card'+i).classList.toggle('dead',rv===null);
-    document.getElementById('r'+i).textContent = rv!==null ? rv+' dBm' : '—';
-    document.getElementById('d'+i).textContent = rv!==null ? r2d(rv).toFixed(2)+' m' : 'no signal';
-  }
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(1.0, 0.75, 1.0);
 
-  document.getElementById('nx').textContent=d.pos_nlos[0].toFixed(2);
-  document.getElementById('ny').textContent=d.pos_nlos[1].toFixed(2);
-  document.getElementById('mx').textContent=d.pos_ml[0].toFixed(2);
-  document.getElementById('my').textContent=d.pos_ml[1].toFixed(2);
+// Room / volume dims — will be updated from /data
+let ROOM = [2.0, 1.5, 2.0];
+let ANCHOR_POS = [];
+let Z_RANGE = [0.2, 2.0];
 
-  const b=document.getElementById('badge');
-  if(d.anchors_alive>=3){
-    b.textContent='ML CORRECTION ACTIVE — '+d.anchors_alive+'/4 ANCHORS';
-    b.className='badge ok';
-  } else {
-    b.textContent='WAITING — '+d.anchors_alive+'/4 ANCHORS';
-    b.className='badge wait';
-  }
+// ── Grid & room box ──────────────────────────────────────
+let roomGroup = new THREE.Group();
+scene.add(roomGroup);
 
-  drawMap(d);
-  drawTrail(d);
-}
+function buildRoom(W, H, ZMax) {
+  // Remove old room group contents
+  while (roomGroup.children.length) roomGroup.remove(roomGroup.children[0]);
 
-function drawMap(d){
-  const cv=document.getElementById('map');
-  const ctx=cv.getContext('2d');
-  const W=cv.width=cv.offsetWidth, H=cv.height=300;
-  const [rw,rh]=d.room;
-  const pad=44;
-  const sx=x=>pad+(x/rw)*(W-2*pad);
-  const sy=y=>H-pad-(y/rh)*(H-2*pad);
+  // Floor grid
+  const gridHelper = new THREE.GridHelper(Math.max(W, H) * 1.5, 10, 0x1a2540, 0x111a2a);
+  gridHelper.position.set(W/2, H/2, 0);
+  gridHelper.rotation.x = Math.PI / 2;
+  roomGroup.add(gridHelper);
 
-  ctx.clearRect(0,0,W,H);
+  // Room bounding box wireframe
+  const boxGeo = new THREE.BoxGeometry(W, H, ZMax);
+  const boxMat = new THREE.MeshBasicMaterial({ color: 0x1a2540, wireframe: true, transparent: true, opacity: 0.35 });
+  const boxMesh = new THREE.Mesh(boxGeo, boxMat);
+  boxMesh.position.set(W/2, H/2, ZMax/2);
+  roomGroup.add(boxMesh);
 
-  // Room
-  ctx.strokeStyle='#1a2a4a'; ctx.lineWidth=1.5;
-  ctx.strokeRect(pad,pad,W-2*pad,H-2*pad);
-
-  // Grid lines
-  ctx.strokeStyle='#0f1a2a'; ctx.lineWidth=0.5;
-  for(let x=0;x<=rw;x+=0.5){
-    ctx.beginPath();ctx.moveTo(sx(x),pad);ctx.lineTo(sx(x),H-pad);ctx.stroke();
-  }
-  for(let y=0;y<=rh;y+=0.5){
-    ctx.beginPath();ctx.moveTo(pad,sy(y));ctx.lineTo(W-pad,sy(y));ctx.stroke();
-  }
-
-  // Trails
-  const drawTrailLine=(hist,color,lw)=>{
-    if(hist.length<2) return;
-    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=lw;
-    hist.forEach((p,i)=>i===0?ctx.moveTo(sx(p[0]),sy(p[1])):ctx.lineTo(sx(p[0]),sy(p[1])));
-    ctx.stroke();
+  // Axes
+  const axMat = (c) => new THREE.LineBasicMaterial({ color: c });
+  const ax = (pts, mat) => {
+    const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(...p)));
+    return new THREE.Line(g, mat);
   };
-  drawTrailLine(d.history_nlos,'rgba(255,68,68,0.3)',1.5);
-  drawTrailLine(d.history_ml,'rgba(255,215,0,0.5)',2);
+  roomGroup.add(ax([[0,0,0],[W+0.3,0,0]], axMat(0x444466)));  // X
+  roomGroup.add(ax([[0,0,0],[0,H+0.3,0]], axMat(0x446644)));  // Y
+  roomGroup.add(ax([[0,0,0],[0,0,ZMax+0.3]], axMat(0x664444))); // Z
+}
 
-  // Anchors
-  d.anchor_pos.forEach((a,i)=>{
-    ctx.fillStyle='#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(sx(a[0]),sy(a[1])-12);
-    ctx.lineTo(sx(a[0])-8,sy(a[1])+5);
-    ctx.lineTo(sx(a[0])+8,sy(a[1])+5);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle='#90a4ae'; ctx.font='9px Courier New';
-    ctx.fillText('gNB'+(i+1),sx(a[0])+10,sy(a[1])+4);
+buildRoom(...ROOM);
+
+// ── Anchor markers ───────────────────────────────────────
+const anchorMeshes = [];
+const anchorGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+const anchorMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+const anchorGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.2, side: THREE.BackSide });
+
+function buildAnchors(positions) {
+  anchorMeshes.forEach(m => scene.remove(m));
+  anchorMeshes.length = 0;
+  positions.forEach(([ax, ay, az], i) => {
+    const m = new THREE.Mesh(anchorGeo, anchorMat);
+    m.position.set(ax, ay, az);
+    scene.add(m);
+    anchorMeshes.push(m);
+    // glow sphere
+    const gSph = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), anchorGlowMat.clone());
+    gSph.position.copy(m.position);
+    scene.add(gSph);
   });
-
-  // NLOS dot
-  ctx.shadowColor='#ff4444'; ctx.shadowBlur=14;
-  ctx.beginPath(); ctx.arc(sx(d.pos_nlos[0]),sy(d.pos_nlos[1]),7,0,2*Math.PI);
-  ctx.fillStyle='#ff4444'; ctx.fill();
-  ctx.shadowBlur=0;
-  ctx.fillStyle='#ff6666'; ctx.font='9px Courier New';
-  ctx.fillText('NLOS',sx(d.pos_nlos[0])+10,sy(d.pos_nlos[1])+4);
-
-  // ML dot
-  ctx.shadowColor='#ffd700'; ctx.shadowBlur=18;
-  ctx.beginPath(); ctx.arc(sx(d.pos_ml[0]),sy(d.pos_ml[1]),10,0,2*Math.PI);
-  ctx.fillStyle='#ffd700'; ctx.fill();
-  ctx.shadowBlur=0;
-  ctx.fillStyle='#ffe04a'; ctx.font='bold 9px Courier New';
-  ctx.fillText('ML',sx(d.pos_ml[0])+13,sy(d.pos_ml[1])+4);
 }
 
-function drawTrail(d){
-  const cv=document.getElementById('trail');
-  const ctx=cv.getContext('2d');
-  const W=cv.width=cv.offsetWidth, H=cv.height=130;
-  const [rw]=d.room;
-  ctx.clearRect(0,0,W,H);
-  const MAX=80;
+// ── UAV spheres (current position) ──────────────────────
+const uavMlGeo   = new THREE.SphereGeometry(0.075, 16, 16);
+const uavNlosGeo = new THREE.SphereGeometry(0.055, 12, 12);
+const uavMlMat   = new THREE.MeshBasicMaterial({ color: 0x00ffb0 });
+const uavNlosMat = new THREE.MeshBasicMaterial({ color: 0xff6b35, transparent: true, opacity: 0.75 });
 
-  const plot=(hist,color,lw)=>{
-    if(hist.length<2) return;
-    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=lw;
-    hist.forEach((p,i)=>{
-      const x=(i/MAX)*W;
-      const y=H-10-(p[0]/rw)*(H-20);
-      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
-    });
-    ctx.stroke();
-  };
+const uavMl   = new THREE.Mesh(uavMlGeo, uavMlMat);
+const uavNlos = new THREE.Mesh(uavNlosGeo, uavNlosMat);
 
-  // Grid
-  ctx.strokeStyle='#0f1a2a'; ctx.lineWidth=0.5;
-  for(let y=0;y<=H;y+=30){
-    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+// Glow
+const uavGlowGeo = new THREE.SphereGeometry(0.13, 12, 12);
+const uavGlowMat = new THREE.MeshBasicMaterial({ color: 0x00ffb0, transparent: true, opacity: 0.15, side: THREE.BackSide });
+const uavGlow    = new THREE.Mesh(uavGlowGeo, uavGlowMat);
+
+scene.add(uavMl);
+scene.add(uavNlos);
+scene.add(uavGlow);
+
+// ── Trails ───────────────────────────────────────────────
+const MAX_TRAIL = 80;
+const trailMlPts   = [];
+const trailNlosPts = [];
+
+let trailMlLine, trailNlosLine;
+
+function makeTrailLine(color, opacity = 1.0) {
+  const geo = new THREE.BufferGeometry();
+  const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+  const line = new THREE.Line(geo, mat);
+  scene.add(line);
+  return line;
+}
+
+trailMlLine   = makeTrailLine(0x00ffb0);
+trailNlosLine = makeTrailLine(0xff6b35, 0.5);
+
+function updateTrail(line, pts) {
+  if (pts.length < 2) return;
+  const positions = new Float32Array(pts.length * 3);
+  pts.forEach(([x, y, z], i) => {
+    positions[i*3]   = x;
+    positions[i*3+1] = y;
+    positions[i*3+2] = z;
+  });
+  line.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  line.geometry.setDrawRange(0, pts.length);
+  line.geometry.computeBoundingSphere();
+}
+
+// Connector lines from UAV to anchors
+const connLines = [];
+function ensureConnLines(n) {
+  while (connLines.length < n) {
+    const g = new THREE.BufferGeometry();
+    const m = new THREE.LineBasicMaterial({ color: 0x00c8ff, transparent: true, opacity: 0.12 });
+    const l = new THREE.Line(g, m);
+    scene.add(l);
+    connLines.push(l);
   }
-
-  plot(d.history_nlos,'#ff4444',1.5);
-  plot(d.history_ml,'#ffd700',2);
-
-  ctx.fillStyle='#607080'; ctx.font='9px Courier New';
-  ctx.fillText('X position (m) →',4,12);
-  ctx.fillText('time →',W-50,H-4);
 }
 
-setInterval(poll, 700);
-poll();
+function updateConnLines(uavPos, anchorPositions) {
+  ensureConnLines(anchorPositions.length);
+  anchorPositions.forEach(([ax, ay, az], i) => {
+    const pts = new Float32Array([uavPos[0], uavPos[1], uavPos[2], ax, ay, az]);
+    connLines[i].geometry.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  });
+}
+
+// ── Ambient light ─────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x223344, 2));
+
+// ── Resize ───────────────────────────────────────────────
+function onResize() {
+  const W = viewport.clientWidth;
+  const H = viewport.clientHeight;
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  renderer.setSize(W, H, false);
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+// Double-click resets camera
+renderer.domElement.addEventListener('dblclick', () => {
+  camera.position.set(4.5, -3.5, 3.5);
+  controls.target.set(ROOM[0]/2, ROOM[1]/2, ROOM[2]/2);
+});
+
+// ── Render loop ───────────────────────────────────────────
+(function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+
+  // Pulse glow
+  const t = performance.now() / 1000;
+  uavGlowMat.opacity = 0.08 + 0.1 * Math.sin(t * 3);
+
+  renderer.render(scene, camera);
+})();
+
+// ══════════════════════════════════════════════════════════
+//  3D → 2D LABEL PROJECTION (for anchor labels)
+// ══════════════════════════════════════════════════════════
+const overlay = document.getElementById('overlay');
+let labelEls  = [];
+
+function project3D(x, y, z) {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  const W = viewport.clientWidth;
+  const H = viewport.clientHeight;
+  return {
+    px: (v.x + 1) / 2 * W,
+    py: (1 - v.y) / 2 * H,
+    visible: v.z < 1,
+  };
+}
+
+function ensureLabels(n) {
+  while (labelEls.length < n) {
+    const el = document.createElement('div');
+    el.className = 'label3d';
+    overlay.appendChild(el);
+    labelEls.push(el);
+  }
+}
+
+function updateLabels(anchorPositions) {
+  ensureLabels(anchorPositions.length);
+  anchorPositions.forEach(([ax, ay, az], i) => {
+    const { px, py, visible } = project3D(ax, ay, az);
+    const el = labelEls[i];
+    el.style.left    = px + 'px';
+    el.style.top     = (py - 18) + 'px';
+    el.style.display = visible ? 'block' : 'none';
+    el.textContent   = `A${i+1} (${ax},${ay},${az.toFixed(1)})`;
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  DATA POLLING & UI UPDATE
+// ══════════════════════════════════════════════════════════
+let lastTs = 0, frameCount = 0, hz = 0;
+let firstData = false;
+
+async function fetchData() {
+  try {
+    const res  = await fetch('/data');
+    const data = await res.json();
+
+    // Update room / anchors on first load
+    if (!firstData) {
+      ROOM       = data.room || [2.0, 1.5, 2.0];
+      Z_RANGE    = data.z_range || [0.2, 2.0];
+      ANCHOR_POS = data.anchor_pos || [];
+      buildRoom(ROOM[0], ROOM[1], ROOM[2]);
+      buildAnchors(ANCHOR_POS);
+      controls.target.set(ROOM[0]/2, ROOM[1]/2, ROOM[2]/2);
+      firstData = true;
+    }
+
+    const ml   = data.pos_ml;    // [x, y, z]
+    const nlos = data.pos_nlos;  // [x, y, z]
+    const hML  = data.history_ml;
+    const hNL  = data.history_nlos;
+    const anch = data.anchors;
+    const alive = data.anchors_alive;
+
+    // ── Update 3D scene ──
+    uavMl.position.set(ml[0], ml[1], ml[2]);
+    uavNlos.position.set(nlos[0], nlos[1], nlos[2]);
+    uavGlow.position.copy(uavMl.position);
+
+    trailMlPts.length = 0;
+    trailNlosPts.length = 0;
+    hML.forEach(p => trailMlPts.push(p));
+    hNL.forEach(p => trailNlosPts.push(p));
+    updateTrail(trailMlLine, trailMlPts);
+    updateTrail(trailNlosLine, trailNlosPts);
+
+    updateConnLines(ml, ANCHOR_POS);
+    updateLabels(ANCHOR_POS);
+
+    // ── Sidebar: ML coords ──
+    document.getElementById('ml-x').textContent = ml[0].toFixed(2);
+    document.getElementById('ml-y').textContent = ml[1].toFixed(2);
+    document.getElementById('ml-z').textContent = ml[2].toFixed(2);
+
+    // ── Sidebar: NLOS coords ──
+    document.getElementById('nlos-x').textContent = nlos[0].toFixed(2) + ' m';
+    document.getElementById('nlos-y').textContent = nlos[1].toFixed(2) + ' m';
+    document.getElementById('nlos-z').textContent = nlos[2].toFixed(2) + ' m';
+
+    // ── Sidebar: anchors ──
+    const ancList = document.getElementById('anchors-list');
+    ancList.innerHTML = '';
+    for (let i = 1; i <= 4; i++) {
+      const rssi = anch[i];
+      const rssiNum = rssi !== null ? rssi : null;
+      const pct = rssiNum !== null ? Math.max(0, Math.min(100, (rssiNum + 100) / 50 * 100)) : 0;
+      const isAlive = rssiNum !== null;
+      const [ax, ay, az] = ANCHOR_POS[i-1] || [0,0,0];
+      ancList.innerHTML += `
+        <div class="anchor-row">
+          <div class="anchor-dot ${isAlive ? 'alive' : ''}"></div>
+          <div class="anchor-info">
+            <div class="anchor-name">Anchor ${i} <span style="color:var(--dim);font-size:9px">(${ax},${ay},${typeof az==='number'?az.toFixed(1):az})</span></div>
+            <div class="anchor-rssi">${isAlive ? rssiNum + ' dBm' : 'No signal'}</div>
+            <div class="anchor-bar-wrap"><div class="anchor-bar" style="width:${pct}%"></div></div>
+          </div>
+        </div>`;
+    }
+
+    // ── Sidebar: system ──
+    const mode = alive >= 3 ? 'ML_OK' : 'WAIT';
+    const modeEl = document.getElementById('mode-val');
+    modeEl.textContent = mode;
+    modeEl.className   = 'status-val ' + (mode === 'ML_OK' ? 'ok' : 'warn');
+
+    document.getElementById('anchors-alive').textContent = alive + ' / 4';
+    document.getElementById('trail-count').textContent   = hML.length;
+
+    // ── Hz counter ──
+    frameCount++;
+    const now = Date.now();
+    if (now - lastTs >= 1000) {
+      hz = frameCount;
+      frameCount = 0;
+      lastTs = now;
+      document.getElementById('hz-val').textContent = hz + ' Hz';
+    }
+
+    // ── Statusbar ──
+    const dot  = document.getElementById('conn-dot');
+    const text = document.getElementById('conn-text');
+    const badge = document.getElementById('live-badge');
+    dot.classList.toggle('live', alive >= 3);
+    if (alive >= 3) {
+      text.textContent = `Live — ${alive} anchors online · ML correction active`;
+      badge.textContent = '● LIVE';
+    } else {
+      text.textContent = `Waiting for anchors… (${alive}/4 connected)`;
+      badge.textContent = '○ WAITING';
+    }
+
+  } catch (e) {
+    document.getElementById('conn-text').textContent = 'Connection error — is live_server.py running?';
+  }
+}
+
+// Poll every 300 ms
+setInterval(fetchData, 300);
+fetchData();
 </script>
 </body>
 </html>

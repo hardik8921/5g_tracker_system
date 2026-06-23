@@ -7,13 +7,21 @@
            2) Measures RSSI (signal strength) of the tag
            3) Sends RSSI to Python server via WiFi HTTP
 
+  NOTE: No changes needed in v2. The anchor firmware is the
+  same — it just measures and reports RSSI. The server now
+  handles 3D trilateration and ML correction.
+
   CHANGE BEFORE UPLOADING TO EACH BOARD:
     → Set ANCHOR_ID to 1, 2, 3, or 4 for each board
 
-  No external wiring needed — just USB power for each anchor.
-
-  Library needed:
-    Nothing extra — BLE and WiFi are built into ESP32 Arduino core
+  ALSO UPDATE anchor Z heights in live_server.py:
+    ANCHORS = np.array([
+        [0.0, 0.0, 0.5],   # A1 — front-left,  low
+        [2.0, 0.0, 1.5],   # A2 — front-right, high
+        [2.0, 1.5, 0.5],   # A3 — back-right,  low
+        [0.0, 1.5, 1.5],   # A4 — back-left,   high
+    ])
+  Measure and enter real anchor heights for best accuracy.
  ============================================================
 */
 
@@ -27,20 +35,17 @@
 #define ANCHOR_ID   1
 // ─────────────────────────────────────────────────────────
 
-// ── CONFIG ────────────────────────────────────────────────
 const char* WIFI_SSID     = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* SERVER_IP     = "192.168.X.X";          // your laptop IP
+const char* SERVER_IP     = "192.168.X.X";
 const int   SERVER_PORT   = 5000;
-const char* TAG_NAME      = "UAV_TAG_5G";            // must match tag firmware
-// ─────────────────────────────────────────────────────────
+const char* TAG_NAME      = "UAV_TAG_5G";
 
 BLEScan* pBLEScan;
-int   last_rssi   = -100;
-bool  tag_found   = false;
+int   last_rssi = -100;
+bool  tag_found = false;
 unsigned long last_send = 0;
 
-// ── BLE SCAN CALLBACK ────────────────────────────────────
 class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice device) {
     if (device.haveName() && String(device.getName().c_str()) == TAG_NAME) {
@@ -50,41 +55,25 @@ class MyAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks {
   }
 };
 
-// ── SEND RSSI TO SERVER ───────────────────────────────────
 void sendRSSI(int rssi) {
   if (WiFi.status() != WL_CONNECTED) return;
-
   HTTPClient http;
   String url = "http://" + String(SERVER_IP) + ":" + String(SERVER_PORT) + "/rssi";
   http.begin(url);
   http.addHeader("Content-Type", "application/json");
-
-  // JSON: {"anchor": 1, "rssi": -65}
-  String body = "{\"anchor\":" + String(ANCHOR_ID) +
-                ",\"rssi\":"   + String(rssi)      + "}";
-
+  String body = "{\"anchor\":" + String(ANCHOR_ID) + ",\"rssi\":" + String(rssi) + "}";
   int code = http.POST(body);
-  if (code == 200) {
-    Serial.printf("[Anchor %d] Sent RSSI=%d  →  OK\n", ANCHOR_ID, rssi);
-  } else {
-    Serial.printf("[Anchor %d] HTTP error: %d\n", ANCHOR_ID, code);
-  }
+  Serial.printf("[Anchor %d] RSSI=%d  HTTP=%d\n", ANCHOR_ID, rssi, code);
   http.end();
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.printf("\n=== ANCHOR %d STARTING ===\n", ANCHOR_ID);
-
-  // WiFi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("Connecting to WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500); Serial.print(".");
-  }
-  Serial.println("\nConnected! IP: " + WiFi.localIP().toString());
-
-  // BLE scanner
+  Serial.print("Connecting WiFi");
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  Serial.println("\nIP: " + WiFi.localIP().toString());
   BLEDevice::init("");
   pBLEScan = BLEDevice::getScan();
   pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks());
@@ -95,13 +84,10 @@ void setup() {
 }
 
 void loop() {
-  // Scan BLE for 1 second
   tag_found = false;
   BLEScanResults results = pBLEScan->start(1, false);
   pBLEScan->clearResults();
-
   if (tag_found) {
-    // Send RSSI every 700ms
     if (millis() - last_send > 700) {
       sendRSSI(last_rssi);
       last_send = millis();
