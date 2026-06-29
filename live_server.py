@@ -232,7 +232,7 @@ _dir = os.path.dirname(os.path.abspath(__file__))
 
 @app.route('/dashboard')
 def dashboard():
-    with open(os.path.join(_dir, 'dashboard.html')) as f:
+    with open(os.path.join(_dir, 'dashboard.html'), encoding='utf-8') as f:
         return f.read()
 
 @app.route('/')
@@ -242,8 +242,8 @@ def index():
 
 if __name__ == '__main__':
     print("\n" + "=" * 55)
-    print("  UAV 5G 3D TRACKER — Live Server")
-    print("  Dashboard → http://localhost:5000/dashboard")
+    print("  UAV 5G 3D TRACKER - Live Server")
+    print("  Dashboard -> http://localhost:5000/dashboard")
     print("\n  Put your laptop IP into ESP32 firmware:")
     print("  Windows: ipconfig   |   Mac/Linux: ifconfig")
     print("=" * 55 + "\n")
